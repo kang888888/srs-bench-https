@@ -31,13 +31,72 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include <htl_core_uri.hpp>
 #include <htl_os_st.hpp>
+#ifdef WITH_OPENSSL
+#include <htl_os_st_ssl.hpp>
+#endif
+
+#include <sys/uio.h>  // for iovec
+#include <unistd.h>    // for ssize_t
+
+// Base socket interface for unified access
+class ISocket
+{
+public:
+    virtual ~ISocket() {}
+    virtual SocketStatus Status() = 0;
+    virtual int Connect(const char* ip, int port, const char* hostname = NULL) = 0;
+    virtual int Read(const void* buf, size_t size, ssize_t* nread) = 0;
+    virtual int Readv(const struct iovec *iov, int iov_size, ssize_t* nread) = 0;
+    virtual int ReadFully(const void* buf, size_t size, ssize_t* nread) = 0;
+    virtual int Write(const void* buf, size_t size, ssize_t* nwrite) = 0;
+    virtual int Writev(const struct iovec *iov, int iov_size, ssize_t* nwrite) = 0;
+    virtual int Close() = 0;
+};
+
+// Wrapper for StSocket to implement ISocket
+class StSocketWrapper : public ISocket
+{
+private:
+    StSocket* socket;
+public:
+    StSocketWrapper() : socket(new StSocket()) {}
+    virtual ~StSocketWrapper() { delete socket; }
+    virtual SocketStatus Status() { return socket->Status(); }
+    virtual int Connect(const char* ip, int port, const char* hostname = NULL) { (void)hostname; return socket->Connect(ip, port); }
+    virtual int Read(const void* buf, size_t size, ssize_t* nread) { return socket->Read(buf, size, nread); }
+    virtual int Readv(const iovec *iov, int iov_size, ssize_t* nread) { return socket->Readv(iov, iov_size, nread); }
+    virtual int ReadFully(const void* buf, size_t size, ssize_t* nread) { return socket->ReadFully(buf, size, nread); }
+    virtual int Write(const void* buf, size_t size, ssize_t* nwrite) { return socket->Write(buf, size, nwrite); }
+    virtual int Writev(const iovec *iov, int iov_size, ssize_t* nwrite) { return socket->Writev(iov, iov_size, nwrite); }
+    virtual int Close() { return socket->Close(); }
+};
+
+#ifdef WITH_OPENSSL
+// Wrapper for StSslSocket to implement ISocket
+class StSslSocketWrapper : public ISocket
+{
+private:
+    StSslSocket* socket;
+public:
+    StSslSocketWrapper() : socket(new StSslSocket()) {}
+    virtual ~StSslSocketWrapper() { delete socket; }
+    virtual SocketStatus Status() { return socket->Status(); }
+    virtual int Connect(const char* ip, int port, const char* hostname = NULL) { return socket->Connect(ip, port, hostname); }
+    virtual int Read(const void* buf, size_t size, ssize_t* nread) { return socket->Read(buf, size, nread); }
+    virtual int Readv(const iovec *iov, int iov_size, ssize_t* nread) { return socket->Readv(iov, iov_size, nread); }
+    virtual int ReadFully(const void* buf, size_t size, ssize_t* nread) { return socket->ReadFully(buf, size, nread); }
+    virtual int Write(const void* buf, size_t size, ssize_t* nwrite) { return socket->Write(buf, size, nwrite); }
+    virtual int Writev(const iovec *iov, int iov_size, ssize_t* nwrite) { return socket->Writev(iov, iov_size, nwrite); }
+    virtual int Close() { return socket->Close(); }
+};
+#endif
 
 class StHttpClient
 {
 private:
     std::string connected_ip;
     HttpUrl* connected_url;
-    StSocket* socket;
+    ISocket* socket;
 private:
     http_parser http_header;
 public:
@@ -61,7 +120,7 @@ private:
 private:
     virtual int ParseResponse(HttpUrl* url, string* response);
     virtual int ParseResponseBody(HttpUrl* url, string* response, int body_received);
-    virtual int ParseResponseBodyData(HttpUrl* url, string* response, size_t body_left, const void* buf, size_t size);
+    virtual int ParseResponseBodyData(HttpUrl* url, string* response, uint64_t body_left, const void* buf, size_t size, bool is_chunked);
     virtual int ParseResponseHeader(string* response, int& body_received);
     virtual int Connect(HttpUrl* url);
     virtual int CheckUrl(HttpUrl* url);

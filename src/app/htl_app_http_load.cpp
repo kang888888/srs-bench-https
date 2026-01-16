@@ -71,9 +71,40 @@ int StHttpTask::ProcessTask(){
         if((ret = client.DownloadString(&url, NULL)) != ERROR_SUCCESS){
             statistic->OnTaskError(GetId(), 0);
             
-            Error("http client get url failed. ret=%d", ret);
-            st_usleep((st_utime_t)(error_seconds * 1000 * 1000));
-            continue;
+            // Check if it's HTTP 403 Forbidden - stop task immediately
+            if(ret == ERROR_HTTP_RESPONSE && client.GetResponseHeader()->status_code == 403){
+                Error("HTTP 403 Forbidden - stopping task #%d immediately", GetId());
+                return ret;
+            }
+            
+            // For connection errors, retry with exponential backoff
+            if(ret == ERROR_CONNECT || ret == ERROR_SOCKET){
+                int retry_count = 0;
+                int max_retries = 3;
+                bool connected = false;
+                
+                while(retry_count < max_retries && !connected){
+                    retry_count++;
+                    int backoff_ms = (1 << retry_count) * 100; // Exponential backoff: 200ms, 400ms, 800ms
+                    Warn("connection failed, retrying (%d/%d) after %dms...", retry_count, max_retries, backoff_ms);
+                    st_usleep(backoff_ms * 1000);
+                    
+                    if((ret = client.DownloadString(&url, NULL)) == ERROR_SUCCESS){
+                        connected = true;
+                        break;
+                    }
+                }
+                
+                if(!connected){
+                    Error("http client get url failed after %d retries. ret=%d", max_retries, ret);
+                    st_usleep((st_utime_t)(error_seconds * 1000 * 1000));
+                    continue;
+                }
+            } else {
+                Error("http client get url failed. ret=%d", ret);
+                st_usleep((st_utime_t)(error_seconds * 1000 * 1000));
+                continue;
+            }
         }
         
         int sleep_ms = StUtility::BuildRandomMTime((delay_seconds >= 0)? delay_seconds:0);

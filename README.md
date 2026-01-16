@@ -5,7 +5,7 @@
 
 For WebRTC benchmark and test, please use branch [feature/rtc](https://github.com/ossrs/srs-bench/tree/feature/rtc).
 
-hls/http/rtmp-play/rtmp-publish load test tool base on st(state-threads), support huge concurrency<br/>
+hls/http/https/rtmp-play/rtmp-publish load test tool base on st(state-threads), support huge concurrency<br/>
 
 ## Usage
 
@@ -31,11 +31,25 @@ docker run --rm -it --network=host --name sb ossrs/srs:sb \
     ./objs/sb_http_load -c 1 -r http://127.0.0.1:8080/live/livestream.flv
 ```
 
+For HTTPS benchmark (requires OpenSSL):
+
+```bash
+docker run --rm -it --network=host --name sb ossrs/srs:sb \
+    ./objs/sb_http_load -c 10 -r https://example.com/path/to/file.flv
+```
+
 For HLS benchmark:
 
 ```bash
 docker run --rm -it --network=host --name sb ossrs/srs:sb \
     ./objs/sb_hls_load -c 1 -r http://127.0.0.1:8080/live/livestream.m3u8
+```
+
+For HTTPS HLS benchmark:
+
+```bash
+docker run --rm -it --network=host --name sb ossrs/srs:sb \
+    ./objs/sb_hls_load -c 1 -r https://example.com/live/livestream.m3u8
 ```
 
 Or from Aliyun mirror:
@@ -53,8 +67,8 @@ docker run --rm -it --network=host --name sb \
 服务器负载测试工具SB(SRS Bench)：
 
 1. 模拟huge并发：2G内存就可以开300k连接。基于states-threads的协程。
-1. 支持HLS解析和测试，下载ts片后等待一个切片长度，模拟客户端。支持HLS点播和直播。执行程序：`./objs/sb_hls_load`
-1. 支持HTTP负载测试，所有并发重复下载一个http文件。可将80Gbps带宽测试的72Gbps。执行程序：`./objs/sb_http_load `
+1. 支持HLS解析和测试，下载ts片后等待一个切片长度，模拟客户端。支持HLS点播和直播。支持HTTP和HTTPS协议。执行程序：`./objs/sb_hls_load`
+1. 支持HTTP/HTTPS负载测试，所有并发重复下载一个http/https文件。可将80Gbps带宽测试的72Gbps。支持SSL/TLS加密传输，自动检测URL协议（http/https）。执行程序：`./objs/sb_http_load `
 1. 支持RTMP流播放测试，一个进程支持5k并发。执行程序：`./objs/sb_rtmp_load`
 1. 支持RTMP流推流测试，一个进程支持500个并发。执行程序：`./objs/sb_rtmp_publish`
 1. RTMP协议使用高性能服务器SRS([SimpleRtmpServer](https://github.com/ossrs/srs))的协议栈。
@@ -62,8 +76,9 @@ docker run --rm -it --network=host --name sb \
 注意：
 
 1. HTTP/HLS：依赖服务器Content-Length，不支持chunked方式(chunked时会把所有内容当做body一直读)。
-2. 所有程序都在Linux下运行，模拟客户端运行。
-3. 其他工具参考[srs-librtmp](https://github.com/ossrs/srs/wiki/v2_CN_SrsLibrtmp#srs-librtmp-examples)
+2. HTTPS支持：需要编译时检测到OpenSSL库，自动启用HTTPS支持。支持SSL/TLS握手、SNI（Server Name Indication）、并发SSL连接。测试环境默认跳过证书验证。
+3. 所有程序都在Linux下运行，模拟客户端运行。
+4. 其他工具参考[srs-librtmp](https://github.com/ossrs/srs/wiki/v2_CN_SrsLibrtmp#srs-librtmp-examples)
 
 ## Benchmarks
 

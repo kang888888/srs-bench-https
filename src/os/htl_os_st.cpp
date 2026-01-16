@@ -26,6 +26,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 // system
 #include <unistd.h>
 #include <errno.h>
+#include <string.h>
 #include <stdlib.h>
 #include <sys/time.h>
 #include <inttypes.h>
@@ -265,7 +266,7 @@ int StSocket::Connect(const char* ip, int port){
         Error("st_netfd_open_socket failed. ret=%d", ret);
         return ret;
     }
-    Info("create socket(%d) success", sock);
+    Trace("create socket(%d) success", sock);
         
     
     // connect to server
@@ -274,12 +275,15 @@ int StSocket::Connect(const char* ip, int port){
     addr.sin_port = htons(port);
     addr.sin_addr.s_addr = inet_addr(ip);
     
-    if(st_connect(sock_nfd, (const struct sockaddr*)&addr, sizeof(sockaddr_in), ST_UTIME_NO_TIMEOUT) == -1){
+    Trace("calling st_connect to %s:%d...", ip, port);
+    // Set timeout to 10 seconds for connection
+    st_utime_t connect_timeout = 10 * 1000 * 1000; // 10 seconds in microseconds
+    if(st_connect(sock_nfd, (const struct sockaddr*)&addr, sizeof(sockaddr_in), connect_timeout) == -1){
         ret = ERROR_CONNECT;
-        Error("connect to server(%s:%d) error. ret=%d", ip, port, ret);
+        Error("connect to server(%s:%d) error. ret=%d, errno=%d(%s)", ip, port, ret, errno, strerror(errno));
         return ret;
     }
-    Info("connec to server %s at port %d success", ip, port);
+    Trace("st_connect to %s:%d success", ip, port);
     
     status = SocketConnected;
     

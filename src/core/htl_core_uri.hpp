@@ -57,6 +57,12 @@ public:
     virtual ~ProtocolUrl();
 public:
     virtual int Initialize(std::string http_url);
+protected:
+    /**
+    * 扩展的 URL 解析方法，支持超长 URL（不受 uint16_t 长度限制）
+    * 当 http_parser_parse_url 失败时，使用此方法作为降级方案
+    */
+    virtual int ParseUrlExtended(std::string http_url);
 public:
     virtual const char* GetUrl();
     virtual const char* GetSchema();

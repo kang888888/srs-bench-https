@@ -52,6 +52,7 @@ else
         cd http-parser-2.1 && 
         $SED "s/CPPFLAGS_FAST +=.*$/CPPFLAGS_FAST = \$\(CPPFLAGS_DEBUG\)/g" Makefile &&
         $SED "s/CFLAGS_FAST =.*$/CFLAGS_FAST = \$\(CFLAGS_DEBUG\)/g" Makefile &&
+        $SED "s|/\* FALLTROUGH \*/|/* fall through */|g" http_parser.c &&
         make package
     )
 fi
@@ -59,6 +60,37 @@ fi
 ret=$?; if [[ $ret -ne 0 ]]; then echo "build http-parser-2.1 failed, ret=$ret"; exit $ret; fi
 if [[ ! -f ${GLOBAL_DIR_OBJS}/http-parser-2.1/http_parser.h ]]; then echo "build http-parser-2.1 failed"; exit -1; fi
 if [[ ! -f ${GLOBAL_DIR_OBJS}/http-parser-2.1/libhttp_parser.a ]]; then echo "build http-parser-2.1 failed"; exit -1; fi
+
+#####################################################################################
+# check OpenSSL for HTTPS support
+#####################################################################################
+WITH_OPENSSL=NO
+OPENSSL_CFLAGS=""
+OPENSSL_LIBS=""
+
+# Check for OpenSSL development libraries
+if pkg-config --exists openssl 2>/dev/null; then
+    WITH_OPENSSL=YES
+    OPENSSL_CFLAGS=$(pkg-config --cflags openssl)
+    OPENSSL_LIBS=$(pkg-config --libs openssl)
+    echo "OpenSSL found via pkg-config: $OPENSSL_LIBS"
+elif [ -f /usr/include/openssl/ssl.h ]; then
+    # Try to find OpenSSL manually
+    if [ -f /usr/lib/x86_64-linux-gnu/libssl.a ] || [ -f /usr/lib/x86_64-linux-gnu/libssl.so ] || \
+       [ -f /usr/lib/libssl.a ] || [ -f /usr/lib/libssl.so ]; then
+        WITH_OPENSSL=YES
+        OPENSSL_LIBS="-lssl -lcrypto"
+        echo "OpenSSL found in system paths"
+    fi
+fi
+
+if [ $WITH_OPENSSL = YES ]; then
+    echo "HTTPS support: ENABLED (OpenSSL found)"
+else
+    echo "HTTPS support: DISABLED (OpenSSL not found, install libssl-dev)"
+    echo "  To enable HTTPS: sudo apt install libssl-dev (Ubuntu/Debian)"
+    echo "  Or: sudo yum install openssl-devel (CentOS/RHEL)"
+fi
 
 #####################################################################################
 # generate Makefile.
@@ -126,13 +158,20 @@ WarnLevel="-Wall -Wextra"
 CppStd="-std=c++98"
 # other macros defined
 UserMacros="-DSRS_HIJACK_IO -DSRS_DISABLE_LOG"
+if [ $WITH_OPENSSL = YES ]; then
+    UserMacros="${UserMacros} -DWITH_OPENSSL"
+fi
 # the cxx flag generated.
 CXXFLAGS="${CppStd} ${WarnLevel} ${GDBDebug} ${Performance} ${UserMacros}"
+if [ $WITH_OPENSSL = YES ]; then
+    CXXFLAGS="${CXXFLAGS} ${OPENSSL_CFLAGS}"
+fi
 cat << END > ${GLOBAL_DIR_OBJS}/${GLOBAL_FILE_MAKEFILE}
 CXXFLAGS = ${CXXFLAGS}
 GCC = g++
 LINK = \$(GCC)
 AR = ar
+${WITH_OPENSSL:+OPENSSL_LIBS = ${OPENSSL_LIBS}}
 
 .PHONY: default sb_http_load sb_hls_load sb_rtmp_load sb_rtmp_load_fast sb_rtmp_publish
 
@@ -158,7 +197,11 @@ CORE_OBJS="${MODULE_OBJS[@]}"
 MODULE_ID="OS" 
 MODULE_DEPENDS=("CORE") 
 ModuleLibIncs=(${LibSTRoot})
-MODULE_FILES=("htl_os_st")
+OS_MODULE_FILES=("htl_os_st")
+if [ $WITH_OPENSSL = YES ]; then
+    OS_MODULE_FILES=("htl_os_st" "htl_os_st_ssl")
+fi
+MODULE_FILES=(${OS_MODULE_FILES[@]})
 MODULE_DIR="src/os" . auto/modules.sh
 OS_OBJS="${MODULE_OBJS[@]}"
 
@@ -186,28 +229,43 @@ MAIN_ENTRANCES=("htl_main_hls_load" "htl_main_http_load" "htl_main_rtmp_load" "h
 # http load test tool over st(state-threads)
 ModuleLibFiles=(${LibSTfile} ${LibHttpParserfile})
 MODULE_OBJS="${CORE_OBJS[@]} ${OS_OBJS[@]} ${APP_OBJS[@]} ${MAIN_OBJS[@]}"
-BUILD_KEY="sb_http_load" APP_MAIN="htl_main_http_load" APP_NAME="sb_http_load" LINK_OPTIONS="-ldl" SO_PATH="" . auto/apps.sh
+if [ $WITH_OPENSSL = YES ]; then
+    LINK_OPTIONS_HTTP="-ldl ${OPENSSL_LIBS}"
+else
+    LINK_OPTIONS_HTTP="-ldl"
+fi
+BUILD_KEY="sb_http_load" APP_MAIN="htl_main_http_load" APP_NAME="sb_http_load" LINK_OPTIONS="${LINK_OPTIONS_HTTP}" SO_PATH="" . auto/apps.sh
 
 # rtmp play load test tool over st(state-threads)
 ModuleLibFiles=(${LibSTfile} ${LibHttpParserfile})
 MODULE_OBJS="${CORE_OBJS[@]} ${OS_OBJS[@]} ${APP_OBJS[@]} ${MAIN_OBJS[@]}"
-BUILD_KEY="sb_rtmp_load" APP_MAIN="htl_main_rtmp_load" APP_NAME="sb_rtmp_load" LINK_OPTIONS="-ldl" SO_PATH="" . auto/apps.sh
+if [ $WITH_OPENSSL = YES ]; then
+    LINK_OPTIONS_RTMP="-ldl ${OPENSSL_LIBS}"
+else
+    LINK_OPTIONS_RTMP="-ldl"
+fi
+BUILD_KEY="sb_rtmp_load" APP_MAIN="htl_main_rtmp_load" APP_NAME="sb_rtmp_load" LINK_OPTIONS="${LINK_OPTIONS_RTMP}" SO_PATH="" . auto/apps.sh
 
 # rtmp play load test tool over st(state-threads)
 # Remark, the fast algorithm may not work for other RTMP server, it's ok for SRS/GO-SRS.
 ModuleLibFiles=(${LibSTfile} ${LibHttpParserfile})
 MODULE_OBJS="${CORE_OBJS[@]} ${OS_OBJS[@]} ${APP_OBJS[@]} ${MAIN_OBJS[@]}"
-BUILD_KEY="sb_rtmp_load_fast" APP_MAIN="htl_main_rtmp_load_fast" APP_NAME="sb_rtmp_load_fast" LINK_OPTIONS="-ldl" SO_PATH="" . auto/apps.sh
+BUILD_KEY="sb_rtmp_load_fast" APP_MAIN="htl_main_rtmp_load_fast" APP_NAME="sb_rtmp_load_fast" LINK_OPTIONS="${LINK_OPTIONS_RTMP}" SO_PATH="" . auto/apps.sh
 
 # rtmp publish load test tool over st(state-threads)
 ModuleLibFiles=(${LibSTfile} ${LibHttpParserfile})
 MODULE_OBJS="${CORE_OBJS[@]} ${OS_OBJS[@]} ${APP_OBJS[@]} ${MAIN_OBJS[@]}"
-BUILD_KEY="sb_rtmp_publish" APP_MAIN="htl_main_rtmp_publish" APP_NAME="sb_rtmp_publish" LINK_OPTIONS="-ldl" SO_PATH="" . auto/apps.sh
+BUILD_KEY="sb_rtmp_publish" APP_MAIN="htl_main_rtmp_publish" APP_NAME="sb_rtmp_publish" LINK_OPTIONS="${LINK_OPTIONS_RTMP}" SO_PATH="" . auto/apps.sh
 
 # hls load test tool over direct TCP.
 ModuleLibFiles=(${LibSTfile} ${LibHttpParserfile})
 MODULE_OBJS="${CORE_OBJS[@]} ${OS_OBJS[@]} ${APP_OBJS[@]} ${MAIN_OBJS[@]}"
-BUILD_KEY="sb_hls_load" APP_MAIN="htl_main_hls_load" APP_NAME="sb_hls_load" LINK_OPTIONS="-ldl" SO_PATH="" . auto/apps.sh
+if [ $WITH_OPENSSL = YES ]; then
+    LINK_OPTIONS_HLS="-ldl ${OPENSSL_LIBS}"
+else
+    LINK_OPTIONS_HLS="-ldl"
+fi
+BUILD_KEY="sb_hls_load" APP_MAIN="htl_main_hls_load" APP_NAME="sb_hls_load" LINK_OPTIONS="${LINK_OPTIONS_HLS}" SO_PATH="" . auto/apps.sh
 
 echo 'configure ok! '
 

@@ -25,6 +25,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include <string.h>
 #include <sys/time.h>
+#include <ctime>
 
 #include <htl_core_log.hpp>
 
